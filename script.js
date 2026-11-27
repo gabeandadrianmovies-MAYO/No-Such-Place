@@ -1,3 +1,6 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+let basementActive = true;
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x938354);scene.fog=new THREE.FogExp2(0x938354,.055);
 const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.05,100);camera.rotation.order='YXZ';camera.position.set(0,1.65,0);
 const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));document.body.appendChild(renderer.domElement);
@@ -2080,7 +2083,10 @@ const menu=document.querySelector('#menu'),status=document.querySelector('#statu
 const keys=new Set();addEventListener('keydown',e=>keys.add(e.code));addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());document.addEventListener('mousemove',e=>{if(!menu.hidden)return;camera.rotation.y-=e.movementX*.002;camera.rotation.x=THREE.MathUtils.clamp(camera.rotation.x-e.movementY*.002,-1.5,1.5)});
 function blocked(x,z){return walls.some(b=>Math.abs(x-b.x)<b.w/2+.32&&Math.abs(z-b.z)<b.d/2+.32)}
 let last=performance.now();function frame(now){requestAnimationFrame(frame);const dt=Math.min((now-last)/1000,.04);last=now;// Secret rooftop dimension
-
+if (basementActive) {
+    updateBasement(dt);
+    return;
+}
 if (roofActive) {
 
     if (now >= roofEnd) {
@@ -2418,6 +2424,7 @@ const employeeRay = new THREE.Raycaster();
 employeeRay.far = 2.8;
 
 function lookingAtEmployeeDoor() {
+if (basementActive) return false;
 if (currentLevel === 2) return false;
     if (!menu.hidden ||
         roofActive ||
@@ -2979,7 +2986,7 @@ blocked = function(x,z) {
 };
 
 function lookingAtGate() {
-
+if (basementActive) return false;
     if (
         currentLevel === 0 ||
         !menu.hidden ||
@@ -3103,3 +3110,835 @@ document.addEventListener("keydown", event => {
 });
 
 updateMaintenance();
+
+ // BUILD 007B.1 — THE BASEMENT
+
+
+
+const basementScene = new THREE.Scene();
+
+basementScene.background = new THREE.Color(0x292722);
+
+basementScene.add(
+    new THREE.AmbientLight(0xffe8cc, 0.65)
+);
+
+const basementLight = new THREE.PointLight(
+    0xffdfad, 25, 15
+);
+
+basementLight.position.set(0, 2.7, 0);
+basementScene.add(basementLight);
+
+// Basement materials
+
+const basementWall = new THREE.MeshStandardMaterial({
+    color: 0x99958a,
+    roughness: 1
+});
+
+const basementFloor = new THREE.MeshStandardMaterial({
+    color: 0x65645f,
+    roughness: 1
+});
+
+const cardboard = new THREE.MeshStandardMaterial({
+    color: 0x997449,
+    roughness: 1
+});
+
+const packingTape = new THREE.MeshStandardMaterial({
+    color: 0xbda174
+});
+
+const shelfMetal = new THREE.MeshStandardMaterial({
+    color: 0x424746
+});
+
+const basementWood = new THREE.MeshStandardMaterial({
+    color: 0x705039
+});
+
+const basementColliders = [];
+
+function basementBox(w,h,d,x,y,z,material,solid=false) {
+
+    const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(w,h,d),
+        material
+    );
+
+    mesh.position.set(x,y,z);
+
+    basementScene.add(mesh);
+
+    if (solid) {
+        basementColliders.push({x,z,w,d});
+    }
+
+    return mesh;
+}
+
+// Floor and ceiling
+
+basementBox(8,.2,10,0,-.1,0,basementFloor);
+basementBox(8,.2,10,0,3.1,0,basementWall);
+
+// Four walls
+
+basementBox(.2,3,10,-4,1.5,0,basementWall,true);
+basementBox(.2,3,10,4,1.5,0,basementWall,true);
+
+basementBox(8,3,.2,0,1.5,-5,basementWall,true);
+basementBox(8,3,.2,0,1.5,5,basementWall,true);
+
+// Wooden basement door
+
+basementBox(1.1,2.2,.12,2.5,1.1,4.85,basementWood);
+
+basementBox(.1,.1,.12,2.85,1.05,4.72,shelfMetal);
+
+// Ceiling light
+
+basementBox(
+    .7,.12,.4,
+    0,2.9,0,
+    new THREE.MeshBasicMaterial({
+        color: 0xffe8bb
+    })
+);
+
+// Metal storage shelves
+
+for (const side of [-1,1]) {
+
+    const x = side * 3.25;
+
+    for (const y of [.3,1.1,1.9]) {
+
+        basementBox(
+            1.1,.08,3.5,
+            x,y,-2.5,
+            shelfMetal
+        );
+    }
+
+    for (const dx of [-.5,.5]) {
+
+        for (const dz of [-1.7,1.7]) {
+
+            basementBox(
+                .07,2.3,.07,
+                x+dx,1.15,-2.5+dz,
+                shelfMetal
+            );
+        }
+    }
+
+    basementColliders.push({
+        x:x,
+        z:-2.5,
+        w:1.1,
+        d:3.5
+    });
+}
+
+// Cardboard storage boxes
+
+const movableBoxes = [];
+
+function storageBox(x,y,z,w,h,d,solid=false) {
+
+    const group = new THREE.Group();
+
+    const box = new THREE.Mesh(
+        new THREE.BoxGeometry(w,h,d),
+        cardboard
+    );
+
+    box.position.y = h/2;
+    group.add(box);
+
+    const tape = new THREE.Mesh(
+        new THREE.BoxGeometry(.09,.005,d),
+        packingTape
+    );
+
+    tape.position.y = h+.003;
+    group.add(tape);
+
+    group.position.set(x,y,z);
+
+    basementScene.add(group);
+
+    const collider = {x,z,w,d};
+
+    if (solid) {
+        basementColliders.push(collider);
+    }
+
+    movableBoxes.push({
+        group,
+        collider,
+        solid,
+        w,h,d
+    });
+
+    return group;
+}
+
+// Boxes on shelves
+
+for (const side of [-1,1]) {
+
+    for (const y of [.34,1.14,1.94]) {
+
+        for (const z of [-3.6,-2.5,-1.4]) {
+
+            storageBox(
+                side*3.25,y,z,
+                .7,.5,.8
+            );
+        }
+    }
+}
+
+// Boxes on the floor
+
+storageBox(-2.7,0,2,.8,.65,.7,true);
+storageBox(-2.7,.65,2,.65,.5,.6);
+
+storageBox(-2.7,0,3,.9,.7,.8,true);
+storageBox(2.8,0,1,.7,.6,.8,true);
+
+storageBox(0,0,-4,.8,.7,.8,true);
+storageBox(1,0,-4,.9,.6,.8,true);
+
+// Objective display
+
+const basementObjective = document.createElement("div");
+
+basementObjective.style.cssText = `
+    position:fixed;
+    top:70px;
+    left:20px;
+    color:white;
+    background:rgba(0,0,0,.5);
+    padding:12px 18px;
+    font:14px monospace;
+    z-index:25;
+    pointer-events:none;
+`;
+
+basementObjective.textContent =
+    "OBJECTIVE: Clean out the storage room.";
+
+document.body.appendChild(basementObjective);
+
+// Basement collision detection
+
+function basementBlocked(x,z) {
+
+    return basementColliders.some(b =>
+        Math.abs(x-b.x) < b.w/2+.32 &&
+        Math.abs(z-b.z) < b.d/2+.32
+    );
+}
+
+// Basement movement
+
+function updateBasement(dt) {
+
+    if (menu.hidden) {
+
+        let f = Number(keys.has("KeyW"))
+              - Number(keys.has("KeyS"));
+
+        let s = Number(keys.has("KeyD"))
+              - Number(keys.has("KeyA"));
+
+        const len = Math.hypot(f,s) || 1;
+
+        f /= len;
+        s /= len;
+
+        const a = camera.rotation.y;
+
+        const dx =
+            (s*Math.cos(a)-f*Math.sin(a))*3*dt;
+
+        const dz =
+            (-s*Math.sin(a)-f*Math.cos(a))*3*dt;
+
+        const p = camera.position;
+
+        if (!basementBlocked(p.x+dx,p.z)) {
+            p.x += dx;
+        }
+
+        if (!basementBlocked(p.x,p.z+dz)) {
+            p.z += dz;
+        }
+    }
+
+    camera.position.y = 1.65;
+updateBasementBoxes();
+    renderer.render(basementScene,camera);
+}
+
+// Start in the basement
+
+camera.position.set(0,1.65,3);
+camera.rotation.set(0,0,0);
+
+document.querySelector("#hud").textContent =
+    "HOME — BASEMENT STORAGE ROOM";
+
+survivalHUD.style.display = "none";
+flashlightIndicator.style.display = "none";
+
+// Temporary development shortcut
+
+document.addEventListener("keydown",event=>{
+
+    if (event.code !== "KeyP" ||
+        !basementActive ||
+        !menu.hidden) return;
+
+    basementActive = false;
+
+    basementObjective.style.display = "none";
+    survivalHUD.style.display = "block";
+    flashlightIndicator.style.display = "block";
+
+    keys.clear();
+
+    switchLevel(0);
+});
+// Disable Backrooms controls during the prologue
+
+window.addEventListener("keydown",event=>{
+
+    if (!basementActive) return;
+
+    if (["KeyF","Tab","Space"].includes(event.code)) {
+
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+    }
+
+},true);
+
+// BUILD 007B.2 — Moving boxes
+
+let carriedBox = null;
+let targetedBox = null;
+
+const basementRay = new THREE.Raycaster();
+basementRay.far = 2.5;
+
+const carryDirection = new THREE.Vector3();
+
+const boxPrompt = document.createElement("div");
+
+boxPrompt.style.cssText = `
+    position:fixed;
+    bottom:18%;
+    left:50%;
+    transform:translateX(-50%);
+    background:rgba(0,0,0,.7);
+    color:white;
+    padding:12px 20px;
+    font:14px monospace;
+    z-index:30;
+    pointer-events:none;
+    display:none;
+`;
+
+document.body.appendChild(boxPrompt);
+
+function updateBasementBoxes() {
+
+    boxPrompt.style.display = "none";
+    targetedBox = null;
+
+    if (!basementActive || !menu.hidden) return;
+
+    // Carry the selected box
+
+    if (carriedBox) {
+
+        camera.getWorldDirection(carryDirection);
+
+        carryDirection.y = 0;
+        carryDirection.normalize();
+
+        carriedBox.group.position.set(
+            camera.position.x + carryDirection.x * 1.1,
+            .75,
+            camera.position.z + carryDirection.z * 1.1
+        );
+
+        carriedBox.group.rotation.y = camera.rotation.y;
+
+        boxPrompt.textContent = "[E] Put down box";
+        boxPrompt.style.display = "block";
+
+        return;
+    }
+
+    // Detect the box the player is looking at
+
+    camera.updateMatrixWorld(true);
+    basementScene.updateMatrixWorld(true);
+
+    basementRay.setFromCamera(
+        new THREE.Vector2(0,0),
+        camera
+    );
+
+    const hits = basementRay.intersectObjects(
+        basementScene.children,
+        true
+    );
+
+    if (!hits.length) return;
+
+    let object = hits[0].object;
+
+    while (object) {
+
+        targetedBox = movableBoxes.find(
+            item => item.group === object
+        ) || null;
+
+        if (targetedBox) break;
+
+        object = object.parent;
+    }
+
+    if (targetedBox) {
+
+        boxPrompt.textContent = "[E] Pick up box";
+        boxPrompt.style.display = "block";
+    }
+}
+
+// Pick up and put down boxes
+
+window.addEventListener("keydown", event => {
+
+    if (!basementActive || event.code !== "KeyE") return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    if (event.repeat || !menu.hidden) return;
+
+    if (carriedBox) {
+
+        const p = carriedBox.group.position;
+
+        // Prevent placing boxes inside walls or furniture
+
+        const obstructed = basementColliders.some(b =>
+            Math.abs(p.x-b.x) <
+                (b.w+carriedBox.w)/2+.05 &&
+            Math.abs(p.z-b.z) <
+                (b.d+carriedBox.d)/2+.05
+        );
+
+        if (obstructed) return;
+
+        p.y = 0;
+
+        carriedBox.group.rotation.y = 0;
+
+        carriedBox.collider.x = p.x;
+        carriedBox.collider.z = p.z;
+
+        basementColliders.push(
+            carriedBox.collider
+        );
+
+        carriedBox.solid = true;
+
+        carriedBox = null;
+
+        return;
+    }
+
+    if (!targetedBox) return;
+
+    carriedBox = targetedBox;
+
+    const index = basementColliders.indexOf(
+        carriedBox.collider
+    );
+
+    if (index !== -1) {
+
+        basementColliders.splice(index,1);
+    }
+
+    carriedBox.solid = false;
+
+    targetedBox = null;
+
+},true);
+
+// BUILD 007B.4A — THE PROTAGONIST
+
+const protagonist = new THREE.Group();
+
+basementScene.add(protagonist);
+
+// Character materials
+
+const humanSkin = new THREE.MeshStandardMaterial({
+    color: 0xcda486,
+    roughness: .85
+});
+
+const humanShirt = new THREE.MeshStandardMaterial({
+    color: 0x626b70,
+    roughness: 1
+});
+
+const humanJeans = new THREE.MeshStandardMaterial({
+    color: 0x354e6e,
+    roughness: 1
+});
+
+const humanShoes = new THREE.MeshStandardMaterial({
+    color: 0x292929,
+    roughness: .8
+});
+
+const humanSoles = new THREE.MeshStandardMaterial({
+    color: 0xc9c7bf
+});
+
+const humanHair = new THREE.MeshStandardMaterial({
+    color: 0x45362c,
+    roughness: 1
+});
+
+// Body part creation
+
+function humanPart(parent,geometry,material,x,y,z) {
+
+    const mesh = new THREE.Mesh(
+        geometry,
+        material
+    );
+
+    mesh.position.set(x,y,z);
+
+    parent.add(mesh);
+
+    return mesh;
+}
+
+// Movable joints
+
+function humanJoint(parent,x,y,z) {
+
+    const joint = new THREE.Group();
+
+    joint.position.set(x,y,z);
+
+    parent.add(joint);
+
+    return joint;
+}
+
+// Pelvis
+
+const humanPelvis = humanJoint(
+    protagonist,0,.93,0
+);
+
+humanPart(
+    humanPelvis,
+    new THREE.BoxGeometry(.32,.20,.22),
+    humanJeans,
+    0,0,0
+);
+
+// Torso
+
+const humanTorso = humanJoint(
+    humanPelvis,0,.10,0
+);
+
+humanPart(
+    humanTorso,
+    new THREE.CylinderGeometry(.23,.17,.43,12),
+    humanShirt,
+    0,.215,0
+).scale.z = .65;
+
+// Neck
+
+humanPart(
+    humanTorso,
+    new THREE.CylinderGeometry(.065,.075,.12,12),
+    humanSkin,
+    0,.47,0
+);
+
+// Head
+
+const humanHead = humanJoint(
+    humanTorso,0,.60,0
+);
+
+humanPart(
+    humanHead,
+    new THREE.SphereGeometry(.135,16,12),
+    humanSkin,
+    0,0,0
+).scale.set(.85,1.15,.9);
+
+// Hair
+
+humanPart(
+    humanHead,
+    new THREE.SphereGeometry(
+        .139,16,12,
+        0,Math.PI*2,
+        0,Math.PI*.48
+    ),
+    humanHair,
+    0,.025,0
+).scale.set(.88,1.1,.94);
+
+// Eyes
+
+const humanEye = new THREE.MeshStandardMaterial({
+    color: 0x302b27
+});
+
+for (const side of [-1,1]) {
+
+    humanPart(
+        humanHead,
+        new THREE.SphereGeometry(.012,8,8),
+        humanEye,
+        side*.043,.015,.112
+    );
+}
+
+// Nose
+
+humanPart(
+    humanHead,
+    new THREE.SphereGeometry(.025,8,8),
+    humanSkin,
+    0,-.015,.12
+).scale.set(.7,1,.9);
+
+// Arms
+
+function createHumanArm(side) {
+
+    const shoulder = humanJoint(
+        humanTorso,side*.235,.37,0
+    );
+
+    // T-shirt sleeve
+
+    humanPart(
+        shoulder,
+        new THREE.CylinderGeometry(.085,.075,.17,12),
+        humanShirt,
+        0,-.065,0
+    );
+
+    // Upper arm
+
+    humanPart(
+        shoulder,
+        new THREE.CylinderGeometry(.06,.05,.15,12),
+        humanSkin,
+        0,-.205,0
+    );
+
+    // Elbow
+
+    const elbow = humanJoint(
+        shoulder,0,-.28,0
+    );
+
+    // Forearm
+
+    humanPart(
+        elbow,
+        new THREE.CylinderGeometry(.052,.037,.25,12),
+        humanSkin,
+        0,-.125,0
+    );
+
+    // Hand
+
+    const hand = humanJoint(
+        elbow,0,-.28,0
+    );
+
+    humanPart(
+        hand,
+        new THREE.SphereGeometry(.06,12,10),
+        humanSkin,
+        0,-.015,0
+    ).scale.set(.65,1.25,.55);
+
+    // Relaxed arm position
+
+    shoulder.rotation.z = side*.12;
+
+    return {shoulder,elbow,hand};
+}
+
+const humanLeftArm = createHumanArm(-1);
+const humanRightArm = createHumanArm(1);
+
+// Legs
+
+function createHumanLeg(side) {
+
+    const hip = humanJoint(
+        humanPelvis,side*.095,-.08,0
+    );
+
+    // Thigh
+
+    humanPart(
+        hip,
+        new THREE.CylinderGeometry(.095,.075,.40,12),
+        humanJeans,
+        0,-.20,0
+    );
+
+    // Knee
+
+    const knee = humanJoint(
+        hip,0,-.40,0
+    );
+
+    // Lower leg
+
+    humanPart(
+        knee,
+        new THREE.CylinderGeometry(.075,.06,.35,12),
+        humanJeans,
+        0,-.175,0
+    );
+
+    // Foot
+
+    const foot = humanJoint(
+        knee,0,-.35,0
+    );
+
+    humanPart(
+        foot,
+        new THREE.BoxGeometry(.145,.075,.25),
+        humanShoes,
+        0,-.045,.055
+    );
+
+    humanPart(
+        foot,
+        new THREE.BoxGeometry(.15,.025,.255),
+        humanSoles,
+        0,-.085,.055
+    );
+
+    return {hip,knee,foot};
+}
+
+const humanLeftLeg = createHumanLeg(-1);
+const humanRightLeg = createHumanLeg(1);
+
+// Temporary display position
+
+protagonist.position.set(0,0,0);
+protagonist.rotation.y = 0;
+
+// END BUILD 007B.4A
+// BUILD 007B.4A.3 — Imported protagonist
+
+const humanLoader = new GLTFLoader();
+
+let importedHuman = null;
+let humanMixer = null;
+let humanAnimations = [];
+
+humanLoader.load(
+
+    "models/protagonist.glb",
+
+    function(gltf) {
+
+        importedHuman = gltf.scene;
+
+        // Automatically resize the character
+
+        const bounds = new THREE.Box3()
+            .setFromObject(importedHuman);
+
+        const size = bounds.getSize(
+            new THREE.Vector3()
+        );
+
+        importedHuman.scale.setScalar(
+            1.8 / size.y
+        );
+
+        // Align feet with the floor
+
+        bounds.setFromObject(importedHuman);
+
+        importedHuman.position.y = -bounds.min.y;
+
+        // Add character to basement
+
+        basementScene.add(importedHuman);
+
+        // Hide the old mannequin
+
+        protagonist.visible = false;
+
+        // Prepare animations
+
+        humanMixer = new THREE.AnimationMixer(
+            importedHuman
+        );
+
+        humanAnimations = gltf.animations;
+
+        console.log("PROTAGONIST LOADED!");
+
+        console.log(
+            "Available animations:",
+            humanAnimations.map(a => a.name)
+        );
+
+    },
+
+    undefined,
+
+    function(error) {
+
+        console.error(
+            "Protagonist failed to load:",
+            error
+        );
+
+    }
+
+);
+
+// END BUILD 007B.4A.3
