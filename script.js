@@ -3884,25 +3884,13 @@ humanLoader.load(
 
         importedHuman = gltf.scene;
 
-        // Automatically resize the character
+// Temporary model alignment test
 
-        const bounds = new THREE.Box3()
-            .setFromObject(importedHuman);
+importedHuman.scale.setScalar(1);
 
-        const size = bounds.getSize(
-            new THREE.Vector3()
-        );
+importedHuman.position.set(0,0,0);
 
-        importedHuman.scale.setScalar(
-            1.8 / size.y
-        );
-
-        // Align feet with the floor
-
-        bounds.setFromObject(importedHuman);
-
-        importedHuman.position.y = -bounds.min.y;
-
+importedHuman.rotation.set(0,0,0);
         // Add character to basement
 
         basementScene.add(importedHuman);
